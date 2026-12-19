@@ -13,6 +13,14 @@ export function LandingPage({ onLaunch }: { onLaunch: () => void }) {
           <a href="#how-it-works" className="nav-link">How it works</a>
           <a href="#features" className="nav-link">Features</a>
           <a href="#pricing" className="nav-link">Pricing</a>
+          <a
+            href="https://github.com/oggy-and-the-cockroaches/RecallAI"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="nav-link"
+          >
+            GitHub ↗
+          </a>
           <button className="btn btn-primary" onClick={onLaunch}>
             Open Dashboard →
           </button>
@@ -180,7 +188,17 @@ export function LandingPage({ onLaunch }: { onLaunch: () => void }) {
 
       <footer className="landing-footer">
         <span>RecallOps — Incident Memory Copilot</span>
-        <span className="muted">Built with Hindsight (retain · recall · reflect)</span>
+        <div className="row" style={{ gap: 16 }}>
+          <a
+            href="https://github.com/oggy-and-the-cockroaches/RecallAI"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="nav-link"
+          >
+            GitHub ↗
+          </a>
+          <span className="muted">Built with Hindsight (retain · recall · reflect)</span>
+        </div>
       </footer>
     </div>
   );

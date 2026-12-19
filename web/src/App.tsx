@@ -468,6 +468,15 @@ export function App() {
               {hindsightMode === 'hindsight-cloud' ? 'Hindsight Cloud' : 'Local Fallback'}
             </span>
           </div>
+          <a
+            href="https://github.com/oggy-and-the-cockroaches/RecallAI"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="nav-link"
+            style={{ display: 'inline-block', marginTop: 10, fontSize: 12 }}
+          >
+            GitHub Repo ↗
+          </a>
         </div>
       </aside>
 
