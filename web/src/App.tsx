@@ -147,6 +147,15 @@ export function App() {
   const [workflow, setWorkflow] = useState<WorkflowStep[]>(() => buildInitialWorkflow(true));
   const [workflowSummary, setWorkflowSummary] = useState<string>('');
   const [workflowMode, setWorkflowMode] = useState<'idle' | 'triage' | 'compare'>('idle');
+  const [sseEvents, setSseEvents] = useState<Array<{
+    id: string;
+    step: string;
+    status: StepState;
+    elapsedMs: number;
+    message: string;
+    preview?: string | string[];
+  }>>([]);
+  const [showFeed, setShowFeed] = useState(true);
 
   const updateWfStep = (key: WorkflowStep['key'], patch: Partial<WorkflowStep>) => {
     setWorkflow((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)));
@@ -259,94 +268,96 @@ export function App() {
     setTriageResult(null);
     setStatusMsg('');
     setWorkflowMode('triage');
-    setWorkflowSummary(`Running ${useMemory ? 'Hindsight-backed' : 'Stateless'} triage for ${service}...`);
-
-    // Step 1: Ingest active -> done
+    setSseEvents([]);
+    setShowFeed(true);
     setWorkflow(buildInitialWorkflow(useMemory));
-    updateWfStep('ingest', { status: 'done', meta: `${service}` });
-    if (useMemory) {
-      updateWfStep('recall', { status: 'active', meta: 'Querying bank...' });
-    } else {
-      updateWfStep('diagnose', { status: 'active', meta: 'No memory ctx' });
-    }
-
-    const stepTimers: number[] = [];
-    if (useMemory) {
-      stepTimers.push(
-        window.setTimeout(() => {
-          updateWfStep('recall', { status: 'done', meta: 'Memories found' });
-          updateWfStep('reflect', { status: 'active', meta: 'Synthesizing...' });
-        }, 420)
-      );
-      stepTimers.push(
-        window.setTimeout(() => {
-          updateWfStep('reflect', { status: 'done', meta: 'Context ready' });
-          updateWfStep('diagnose', { status: 'active', meta: 'Gemini 2.5...' });
-        }, 900)
-      );
-    }
+    setWorkflowSummary(`Streaming live ${useMemory ? 'Hindsight-backed' : 'Stateless'} pipeline for ${service}...`);
 
     try {
-      const res = await fetch('/api/triage', {
+      const res = await fetch('/api/triage/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ service, errorLog, useMemory }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Triage failed');
-      stepTimers.forEach((id) => clearTimeout(id));
 
-      const newTraces: MemoryTraceEntry[] = data.traces ?? [];
-      const lastRecall = newTraces.find((t) => t.verb === 'recall');
-      const lastReflect = newTraces.find((t) => t.verb === 'reflect');
-      const recalledCount = (data.recalledMemories ?? []).length;
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Stream failed (${res.status})`);
+      }
 
-      setWorkflow([
-        { key: 'ingest', num: '01', title: 'Alert Ingest', sub: 'Parse service & error log', status: 'done', meta: service },
-        {
-          key: 'recall',
-          num: '02',
-          title: 'Hindsight Recall',
-          sub: 'TEMPR memory search',
-          status: useMemory ? 'done' : 'skipped',
-          meta: useMemory ? `${recalledCount} matched · ${lastRecall?.durationMs ?? 0}ms` : 'Bypassed (OFF)',
-        },
-        {
-          key: 'reflect',
-          num: '03',
-          title: 'Hindsight Reflect',
-          sub: 'Synthesize past fixes',
-          status: useMemory ? 'done' : 'skipped',
-          meta: useMemory ? `Done · ${lastReflect?.durationMs ?? 0}ms` : 'Bypassed (OFF)',
-        },
-        {
-          key: 'diagnose',
-          num: '04',
-          title: 'Gemini Diagnosis',
-          sub: 'Structured root cause',
-          status: 'done',
-          meta: `Confidence: ${data.diagnosis?.confidence ?? 'LOW'}`,
-        },
-        {
-          key: 'verify',
-          num: '05',
-          title: 'Retain / Verify',
-          sub: 'Reinforce team memory',
-          status: 'active',
-          meta: 'Click "Fix Worked"',
-        },
-      ]);
-      setWorkflowSummary(
-        useMemory
-          ? `Pipeline complete: Recall (${recalledCount} matched in ${lastRecall?.durationMs ?? 0}ms) → Reflect (${lastReflect?.durationMs ?? 0}ms) → ${data.diagnosis?.confidence} confidence diagnosis.`
-          : `Stateless run: Recall & Reflect bypassed — Gemini guessed without historical memory (${data.diagnosis?.confidence} confidence).`
-      );
-      setTriageResult(data);
-      setTraces(newTraces);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let streamError = '';
+
+      const processBlock = (block: string) => {
+        const lines = block.split(/\r?\n/);
+        let eventName = 'message';
+        let dataLine = '';
+        for (const line of lines) {
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+        }
+        if (!dataLine) return;
+        const payload = JSON.parse(dataLine);
+
+        if (eventName === 'stage') {
+          const stepKey = payload.step as WorkflowStep['key'];
+          const status = payload.status as StepState;
+          updateWfStep(stepKey, { status, meta: payload.meta ?? status });
+          if (status === 'done' || status === 'skipped' || (status === 'active' && stepKey === 'verify')) {
+            setSseEvents((prev) => [
+              ...prev,
+              {
+                id: `${stepKey}_${Date.now()}_${prev.length}`,
+                step: stepKey,
+                status,
+                elapsedMs: payload.elapsedMs ?? 0,
+                message: payload.message ?? '',
+                preview: payload.preview,
+              },
+            ]);
+          }
+        } else if (eventName === 'complete') {
+          const newTraces: MemoryTraceEntry[] = payload.traces ?? [];
+          const timings = (payload.stepTimings ?? {}) as Record<string, number>;
+          const recalledCount = (payload.recalledMemories ?? []).length;
+          setTriageResult({
+            useMemory: payload.useMemory,
+            recalledMemories: payload.recalledMemories ?? [],
+            reflection: payload.reflection ?? '',
+            diagnosis: payload.diagnosis,
+          });
+          setTraces(newTraces);
+          setWorkflowSummary(
+            useMemory
+              ? `Live SSE complete in ${payload.totalDurationMs ?? 0}ms: Recall (${recalledCount} matched · ${timings.recall ?? 0}ms) → Reflect (${timings.reflect ?? 0}ms) → Diagnose (${timings.diagnose ?? 0}ms).`
+              : `Stateless SSE complete in ${payload.totalDurationMs ?? 0}ms: Recall & Reflect bypassed → ${payload.diagnosis?.confidence ?? 'LOW'} confidence.`
+          );
+        } else if (eventName === 'error') {
+          streamError = payload.message || 'Streaming triage failed';
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? '';
+        for (const block of parts) {
+          if (block.trim()) processBlock(block);
+        }
+      }
+      if (buffer.trim()) processBlock(buffer);
+      if (streamError) throw new Error(streamError);
     } catch (err) {
-      stepTimers.forEach((id) => clearTimeout(id));
       const msg = err instanceof Error ? err.message : 'Triage failed';
       updateWfStep('diagnose', { status: 'error', meta: 'Error' });
+      setSseEvents((prev) => [
+        ...prev,
+        { id: `err_${Date.now()}`, step: 'error', status: 'error', elapsedMs: 0, message: msg },
+      ]);
       setWorkflowSummary(`Pipeline failed: ${msg}`);
       setStatusMsg(msg);
     } finally {
@@ -707,12 +718,12 @@ export function App() {
                     <strong style={{ fontSize: 13 }}>Live Hindsight Workflow Pipeline</strong>
                     <span className={`pill ${triaging ? 'cyan' : workflowMode === 'idle' ? '' : 'green'}`}>
                       {triaging
-                        ? 'Running...'
+                        ? 'LIVE SSE · Running'
                         : workflowMode === 'compare'
                         ? 'Compare Complete'
                         : workflowMode === 'triage'
-                        ? 'Triage Complete'
-                        : 'Ready'}
+                        ? 'SSE Complete'
+                        : 'Live SSE Ready'}
                     </span>
                   </div>
                   <span className="muted" style={{ fontSize: 11.5 }}>
@@ -754,14 +765,45 @@ export function App() {
                 {workflowSummary && (
                   <div className="wf-summary">
                     <span>{workflowSummary}</span>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ fontSize: 11, padding: '3px 8px' }}
-                      onClick={() => setTab('analytics')}
-                    >
-                      Inspect Full Trace →
-                    </button>
+                    <div className="row" style={{ gap: 6 }}>
+                      {sseEvents.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ fontSize: 11, padding: '3px 8px' }}
+                          onClick={() => setShowFeed((v) => !v)}
+                        >
+                          {showFeed ? 'Hide Live Feed' : `Show Live Feed (${sseEvents.length})`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ fontSize: 11, padding: '3px 8px' }}
+                        onClick={() => setTab('analytics')}
+                      >
+                        Inspect Full Trace →
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {showFeed && sseEvents.length > 0 && (
+                  <div className="sse-feed">
+                    <div className="sse-feed-list">
+                      {sseEvents.map((ev) => (
+                        <div key={ev.id} className={`sse-row ${ev.status}`}>
+                          <span className="sse-time">+{ev.elapsedMs}ms</span>
+                          <span className="sse-badge">{ev.step}</span>
+                          <span className="sse-msg">{ev.message}</span>
+                          {ev.preview && (Array.isArray(ev.preview) ? ev.preview.length > 0 : Boolean(ev.preview)) && (
+                            <div className="sse-preview">
+                              {Array.isArray(ev.preview) ? ev.preview.join('  ·  ') : ev.preview}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </section>
@@ -797,6 +839,7 @@ export function App() {
                             setWorkflow(buildInitialWorkflow(next));
                             setWorkflowMode('idle');
                             setWorkflowSummary('');
+                            setSseEvents([]);
                             return next;
                           });
                         }}

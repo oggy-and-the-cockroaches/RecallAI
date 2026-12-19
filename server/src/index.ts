@@ -193,6 +193,168 @@ app.post('/api/triage', async (req, res, next) => {
   }
 });
 
+// Real-time Server-Sent Events (SSE) triage stream: emits each pipeline stage as it executes
+app.post('/api/triage/stream', async (req, res) => {
+  const { service = 'unknown-service', errorLog = '', useMemory = true } = (req.body ?? {}) as {
+    service?: string;
+    errorLog?: string;
+    useMemory?: boolean;
+  };
+
+  if (!errorLog.trim()) {
+    res.status(400).json({ error: 'errorLog is required' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  let closed = false;
+  req.on('close', () => {
+    closed = true;
+  });
+
+  const startedAt = Date.now();
+  const send = (event: string, data: Record<string, unknown>) => {
+    if (closed || res.writableEnded) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify({ ...data, elapsedMs: Date.now() - startedAt })}\n\n`);
+  };
+
+  const stepTimings: Record<string, number> = {};
+
+  try {
+    // Stage 1: Ingest
+    send('stage', {
+      step: 'ingest',
+      status: 'active',
+      meta: 'Parsing alert...',
+      message: `Ingesting ${service} alert (${errorLog.trim().length} chars)`,
+    });
+    const query = `${service}: ${errorLog.trim()}`;
+    stepTimings.ingest = Date.now() - startedAt;
+    send('stage', {
+      step: 'ingest',
+      status: 'done',
+      durationMs: stepTimings.ingest,
+      meta: `${service}`,
+      message: `Parsed ${service} alert (${errorLog.trim().length} chars)`,
+    });
+
+    let recalledMemories: Array<{ type?: string; text: string; score?: number }> = [];
+    let reflection = '';
+
+    // Stage 2 & 3: Recall & Reflect
+    if (useMemory) {
+      const recallStart = Date.now();
+      send('stage', {
+        step: 'recall',
+        status: 'active',
+        meta: 'Searching bank...',
+        message: `Calling Hindsight recall on bank "${hindsight.bankId}"`,
+      });
+      const recallRes = await hindsight.recall(query);
+      recalledMemories = recallRes.results;
+      stepTimings.recall = Date.now() - recallStart;
+      send('stage', {
+        step: 'recall',
+        status: 'done',
+        durationMs: stepTimings.recall,
+        meta: `${recalledMemories.length} matched · ${stepTimings.recall}ms`,
+        message: `Matched ${recalledMemories.length} memory item(s) via ${recallRes.mode} (${stepTimings.recall}ms)`,
+        preview: recalledMemories.slice(0, 2).map((m) => m.text.slice(0, 140)),
+      });
+
+      const reflectStart = Date.now();
+      send('stage', {
+        step: 'reflect',
+        status: 'active',
+        meta: 'Synthesizing...',
+        message: `Calling Hindsight reflect across ${recalledMemories.length} recalled memory item(s)`,
+      });
+      const reflectRes = await hindsight.reflect(
+        `Given past incidents for "${query}", what is the most likely root cause and exact verified fix?`
+      );
+      reflection = reflectRes.answer;
+      stepTimings.reflect = Date.now() - reflectStart;
+      send('stage', {
+        step: 'reflect',
+        status: 'done',
+        durationMs: stepTimings.reflect,
+        meta: `Done · ${stepTimings.reflect}ms`,
+        message: `Synthesized root-cause context via ${reflectRes.mode} (${stepTimings.reflect}ms)`,
+        preview: reflection.slice(0, 180),
+      });
+    } else {
+      send('stage', {
+        step: 'recall',
+        status: 'skipped',
+        meta: 'Bypassed (OFF)',
+        message: 'Recall bypassed — Stateless mode is active',
+      });
+      send('stage', {
+        step: 'reflect',
+        status: 'skipped',
+        meta: 'Bypassed (OFF)',
+        message: 'Reflect bypassed — Stateless mode is active',
+      });
+    }
+
+    // Stage 4: Gemini Diagnosis
+    const diagStart = Date.now();
+    send('stage', {
+      step: 'diagnose',
+      status: 'active',
+      meta: 'Running Gemini...',
+      message: useMemory
+        ? 'Generating structured diagnosis from Hindsight memory + Gemini'
+        : 'Generating stateless diagnosis with Gemini (no memory context)',
+    });
+    const diagnosis = await diagnoseIncident({
+      service,
+      errorLog,
+      recalledMemories: recalledMemories.map((m) => m.text),
+      reflection,
+      useMemory,
+    });
+    stepTimings.diagnose = Date.now() - diagStart;
+    send('stage', {
+      step: 'diagnose',
+      status: 'done',
+      durationMs: stepTimings.diagnose,
+      meta: `${diagnosis.confidence} · ${stepTimings.diagnose}ms`,
+      message: `Diagnosis complete · Confidence: ${diagnosis.confidence} (${stepTimings.diagnose}ms)`,
+    });
+
+    // Stage 5: Ready to verify / retain
+    send('stage', {
+      step: 'verify',
+      status: 'active',
+      meta: 'Click "Fix Worked"',
+      message: 'Ready to verify or correct fix to update Hindsight memory',
+    });
+
+    send('complete', {
+      useMemory,
+      recalledMemories,
+      reflection,
+      diagnosis,
+      traces: hindsight.traces,
+      totalDurationMs: Date.now() - startedAt,
+      stepTimings,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Streaming triage failed';
+    send('error', { message });
+  } finally {
+    if (!closed && !res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
 // Side-by-side comparison: runs Stateless vs. Hindsight in parallel
 app.post('/api/compare', async (req, res, next) => {
   try {

@@ -776,3 +776,74 @@ body {
     height: 14px;
   }
 }
+
+/* Real-Time SSE Event Feed */
+.sse-feed {
+  margin-top: 10px;
+  border-radius: 10px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.sse-feed-list {
+  padding: 8px 12px;
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sse-row {
+  display: grid;
+  grid-template-columns: 62px 74px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sse-time {
+  color: var(--muted);
+}
+
+.sse-badge {
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.sse-row.done .sse-badge {
+  color: #34d399;
+}
+
+.sse-row.skipped .sse-badge {
+  color: var(--muted);
+}
+
+.sse-row.error .sse-badge {
+  color: #fb7185;
+}
+
+.sse-msg {
+  color: var(--text);
+  word-break: break-word;
+}
+
+.sse-row.skipped .sse-msg {
+  color: var(--muted);
+}
+
+.sse-preview {
+  grid-column: 3;
+  color: var(--code-text);
+  opacity: 0.85;
+  font-size: 10.5px;
+  margin-top: 1px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(6, 182, 212, 0.35);
+}
