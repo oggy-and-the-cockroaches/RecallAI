@@ -56,6 +56,39 @@ interface LogWatcher {
   eventsCaught: number;
 }
 
+type StepState = 'idle' | 'active' | 'done' | 'skipped' | 'error';
+
+interface WorkflowStep {
+  key: 'ingest' | 'recall' | 'reflect' | 'diagnose' | 'verify';
+  num: string;
+  title: string;
+  sub: string;
+  status: StepState;
+  meta: string;
+}
+
+const buildInitialWorkflow = (withMemory: boolean): WorkflowStep[] => [
+  { key: 'ingest', num: '01', title: 'Alert Ingest', sub: 'Parse service & error log', status: 'idle', meta: 'Ready' },
+  {
+    key: 'recall',
+    num: '02',
+    title: 'Hindsight Recall',
+    sub: 'TEMPR memory search',
+    status: withMemory ? 'idle' : 'skipped',
+    meta: withMemory ? 'Waiting' : 'Bypassed (OFF)',
+  },
+  {
+    key: 'reflect',
+    num: '03',
+    title: 'Hindsight Reflect',
+    sub: 'Synthesize past fixes',
+    status: withMemory ? 'idle' : 'skipped',
+    meta: withMemory ? 'Waiting' : 'Bypassed (OFF)',
+  },
+  { key: 'diagnose', num: '04', title: 'Gemini Diagnosis', sub: 'Structured root cause', status: 'idle', meta: 'Waiting' },
+  { key: 'verify', num: '05', title: 'Retain / Verify', sub: 'Reinforce team memory', status: 'idle', meta: 'After fix' },
+];
+
 const PRESETS = [
   {
     label: 'Stripe 400 InvalidSignature',
@@ -111,6 +144,13 @@ export function App() {
   const [correcting, setCorrecting] = useState(false);
   const [correctionText, setCorrectionText] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [workflow, setWorkflow] = useState<WorkflowStep[]>(() => buildInitialWorkflow(true));
+  const [workflowSummary, setWorkflowSummary] = useState<string>('');
+  const [workflowMode, setWorkflowMode] = useState<'idle' | 'triage' | 'compare'>('idle');
+
+  const updateWfStep = (key: WorkflowStep['key'], patch: Partial<WorkflowStep>) => {
+    setWorkflow((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)));
+  };
 
   const loadState = async () => {
     const res = await fetch('/api/incidents');
@@ -216,7 +256,36 @@ export function App() {
     e.preventDefault();
     setTriaging(true);
     setCompareResult(null);
+    setTriageResult(null);
     setStatusMsg('');
+    setWorkflowMode('triage');
+    setWorkflowSummary(`Running ${useMemory ? 'Hindsight-backed' : 'Stateless'} triage for ${service}...`);
+
+    // Step 1: Ingest active -> done
+    setWorkflow(buildInitialWorkflow(useMemory));
+    updateWfStep('ingest', { status: 'done', meta: `${service}` });
+    if (useMemory) {
+      updateWfStep('recall', { status: 'active', meta: 'Querying bank...' });
+    } else {
+      updateWfStep('diagnose', { status: 'active', meta: 'No memory ctx' });
+    }
+
+    const stepTimers: number[] = [];
+    if (useMemory) {
+      stepTimers.push(
+        window.setTimeout(() => {
+          updateWfStep('recall', { status: 'done', meta: 'Memories found' });
+          updateWfStep('reflect', { status: 'active', meta: 'Synthesizing...' });
+        }, 420)
+      );
+      stepTimers.push(
+        window.setTimeout(() => {
+          updateWfStep('reflect', { status: 'done', meta: 'Context ready' });
+          updateWfStep('diagnose', { status: 'active', meta: 'Gemini 2.5...' });
+        }, 900)
+      );
+    }
+
     try {
       const res = await fetch('/api/triage', {
         method: 'POST',
@@ -225,10 +294,61 @@ export function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Triage failed');
+      stepTimers.forEach((id) => clearTimeout(id));
+
+      const newTraces: MemoryTraceEntry[] = data.traces ?? [];
+      const lastRecall = newTraces.find((t) => t.verb === 'recall');
+      const lastReflect = newTraces.find((t) => t.verb === 'reflect');
+      const recalledCount = (data.recalledMemories ?? []).length;
+
+      setWorkflow([
+        { key: 'ingest', num: '01', title: 'Alert Ingest', sub: 'Parse service & error log', status: 'done', meta: service },
+        {
+          key: 'recall',
+          num: '02',
+          title: 'Hindsight Recall',
+          sub: 'TEMPR memory search',
+          status: useMemory ? 'done' : 'skipped',
+          meta: useMemory ? `${recalledCount} matched · ${lastRecall?.durationMs ?? 0}ms` : 'Bypassed (OFF)',
+        },
+        {
+          key: 'reflect',
+          num: '03',
+          title: 'Hindsight Reflect',
+          sub: 'Synthesize past fixes',
+          status: useMemory ? 'done' : 'skipped',
+          meta: useMemory ? `Done · ${lastReflect?.durationMs ?? 0}ms` : 'Bypassed (OFF)',
+        },
+        {
+          key: 'diagnose',
+          num: '04',
+          title: 'Gemini Diagnosis',
+          sub: 'Structured root cause',
+          status: 'done',
+          meta: `Confidence: ${data.diagnosis?.confidence ?? 'LOW'}`,
+        },
+        {
+          key: 'verify',
+          num: '05',
+          title: 'Retain / Verify',
+          sub: 'Reinforce team memory',
+          status: 'active',
+          meta: 'Click "Fix Worked"',
+        },
+      ]);
+      setWorkflowSummary(
+        useMemory
+          ? `Pipeline complete: Recall (${recalledCount} matched in ${lastRecall?.durationMs ?? 0}ms) → Reflect (${lastReflect?.durationMs ?? 0}ms) → ${data.diagnosis?.confidence} confidence diagnosis.`
+          : `Stateless run: Recall & Reflect bypassed — Gemini guessed without historical memory (${data.diagnosis?.confidence} confidence).`
+      );
       setTriageResult(data);
-      setTraces(data.traces ?? []);
+      setTraces(newTraces);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Triage failed');
+      stepTimers.forEach((id) => clearTimeout(id));
+      const msg = err instanceof Error ? err.message : 'Triage failed';
+      updateWfStep('diagnose', { status: 'error', meta: 'Error' });
+      setWorkflowSummary(`Pipeline failed: ${msg}`);
+      setStatusMsg(msg);
     } finally {
       setTriaging(false);
     }
@@ -239,8 +359,27 @@ export function App() {
     const targetErr = overrideError ?? errorLog;
     setTriaging(true);
     setTriageResult(null);
+    setCompareResult(null);
     setCorrecting(false);
     setStatusMsg('');
+    setWorkflowMode('compare');
+    setWorkflowSummary(`Running parallel Stateless vs. Hindsight comparison for ${targetSvc}...`);
+
+    setWorkflow(buildInitialWorkflow(true));
+    updateWfStep('ingest', { status: 'done', meta: targetSvc });
+    updateWfStep('recall', { status: 'active', meta: 'Searching bank...' });
+
+    const stepTimers: number[] = [
+      window.setTimeout(() => {
+        updateWfStep('recall', { status: 'done', meta: 'Matches ready' });
+        updateWfStep('reflect', { status: 'active', meta: 'Reflecting...' });
+      }, 420),
+      window.setTimeout(() => {
+        updateWfStep('reflect', { status: 'done', meta: 'Synthesized' });
+        updateWfStep('diagnose', { status: 'active', meta: 'Comparing both...' });
+      }, 900),
+    ];
+
     try {
       const res = await fetch('/api/compare', {
         method: 'POST',
@@ -249,10 +388,38 @@ export function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Compare failed');
+      stepTimers.forEach((id) => clearTimeout(id));
+
+      const newTraces: MemoryTraceEntry[] = data.traces ?? [];
+      const lastRecall = newTraces.find((t) => t.verb === 'recall');
+      const lastReflect = newTraces.find((t) => t.verb === 'reflect');
+      const recalledCount = (data.withMemory?.recalledMemories ?? []).length;
+
+      setWorkflow([
+        { key: 'ingest', num: '01', title: 'Alert Ingest', sub: 'Parse service & error log', status: 'done', meta: targetSvc },
+        { key: 'recall', num: '02', title: 'Hindsight Recall', sub: 'TEMPR memory search', status: 'done', meta: `${recalledCount} matched · ${lastRecall?.durationMs ?? 0}ms` },
+        { key: 'reflect', num: '03', title: 'Hindsight Reflect', sub: 'Synthesize past fixes', status: 'done', meta: `Done · ${lastReflect?.durationMs ?? 0}ms` },
+        {
+          key: 'diagnose',
+          num: '04',
+          title: 'Gemini Diagnosis',
+          sub: 'Side-by-side compare',
+          status: 'done',
+          meta: `${data.stateless?.diagnosis?.confidence} vs ${data.withMemory?.diagnosis?.confidence}`,
+        },
+        { key: 'verify', num: '05', title: 'Retain / Verify', sub: 'Reinforce team memory', status: 'active', meta: 'Ready to verify' },
+      ]);
+      setWorkflowSummary(
+        `Compare complete: Stateless (${data.stateless?.diagnosis?.confidence}) vs. Hindsight (${data.withMemory?.diagnosis?.confidence}, ${recalledCount} memories recalled in ${lastRecall?.durationMs ?? 0}ms).`
+      );
       setCompareResult({ stateless: data.stateless, withMemory: data.withMemory });
-      setTraces(data.traces ?? []);
+      setTraces(newTraces);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Compare failed');
+      stepTimers.forEach((id) => clearTimeout(id));
+      const msg = err instanceof Error ? err.message : 'Compare failed';
+      updateWfStep('diagnose', { status: 'error', meta: 'Error' });
+      setWorkflowSummary(`Compare failed: ${msg}`);
+      setStatusMsg(msg);
     } finally {
       setTriaging(false);
     }
@@ -260,6 +427,7 @@ export function App() {
 
   const handleVerifyFix = async (diag: TriageResult['diagnosis']) => {
     setStatusMsg('Reinforcing verified fix in Hindsight memory...');
+    updateWfStep('verify', { status: 'active', meta: 'Retaining...' });
     await fetch('/api/retain', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -273,6 +441,8 @@ export function App() {
       }),
     });
     await loadState();
+    updateWfStep('verify', { status: 'done', meta: 'Retained in bank' });
+    setWorkflowSummary(`Verified fix retained in Hindsight bank (${bankId}) — ready for future outages.`);
     setStatusMsg('Fix verified & reinforced in Hindsight memory!');
   };
 
@@ -530,6 +700,72 @@ export function App() {
 
           {tab === 'overview' && (
             <>
+              {/* Live Workflow Pipeline */}
+              <section className="workflow-panel">
+                <div className="workflow-head">
+                  <div className="row" style={{ gap: 8 }}>
+                    <strong style={{ fontSize: 13 }}>Live Hindsight Workflow Pipeline</strong>
+                    <span className={`pill ${triaging ? 'cyan' : workflowMode === 'idle' ? '' : 'green'}`}>
+                      {triaging
+                        ? 'Running...'
+                        : workflowMode === 'compare'
+                        ? 'Compare Complete'
+                        : workflowMode === 'triage'
+                        ? 'Triage Complete'
+                        : 'Ready'}
+                    </span>
+                  </div>
+                  <span className="muted" style={{ fontSize: 11.5 }}>
+                    {useMemory
+                      ? 'Mode: Recall → Reflect → Diagnose → Retain'
+                      : 'Mode: Stateless (Recall & Reflect bypassed)'}
+                  </span>
+                </div>
+
+                <div className="workflow-track">
+                  {workflow.map((step, idx) => (
+                    <React.Fragment key={step.key}>
+                      <div className={`wf-step ${step.status}`}>
+                        <div className="wf-top">
+                          <span className="wf-num">STEP {step.num}</span>
+                          <span className="wf-dot" />
+                        </div>
+                        <div className="wf-title">{step.title}</div>
+                        <div className="wf-sub">{step.sub}</div>
+                        <div className="wf-meta">{step.meta}</div>
+                      </div>
+                      {idx < workflow.length - 1 && (
+                        <div
+                          className={`wf-arrow ${
+                            step.status === 'done'
+                              ? 'done'
+                              : step.status === 'active'
+                              ? 'lit'
+                              : ''
+                          }`}
+                        >
+                          →
+                        </div>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
+
+                {workflowSummary && (
+                  <div className="wf-summary">
+                    <span>{workflowSummary}</span>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ fontSize: 11, padding: '3px 8px' }}
+                      onClick={() => setTab('analytics')}
+                    >
+                      Inspect Full Trace →
+                    </button>
+                  </div>
+                )}
+              </section>
+
               {/* Service Coverage Strip */}
               {servicesSummary.length > 0 && (
                 <section className="service-grid">
@@ -555,7 +791,15 @@ export function App() {
                       <button
                         type="button"
                         className={`btn ${useMemory ? 'btn-green' : ''}`}
-                        onClick={() => setUseMemory((v) => !v)}
+                        onClick={() => {
+                          setUseMemory((v) => {
+                            const next = !v;
+                            setWorkflow(buildInitialWorkflow(next));
+                            setWorkflowMode('idle');
+                            setWorkflowSummary('');
+                            return next;
+                          });
+                        }}
                       >
                         {useMemory ? 'Hindsight Memory: ON' : 'Stateless Mode: OFF'}
                       </button>
