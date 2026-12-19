@@ -1,0 +1,20 @@
+Every engineering team has solved the same production bug twice — only because the real fix was buried in an old Slack thread.
+
+For Hack With Hyderabad 4.0, Team Tech Champs built RecallOps — an AI Site Reliability Engineering (SRE) copilot powered by Hindsight (retain, recall, reflect) so resolved outages become permanent team memory instead of disappearing when a chat ends.
+
+What's inside RecallOps:
+- Stateless vs. Hindsight Memory Toggle: Compare generic "check your logs and restart" checklists (Confidence: LOW) against memory-backed root causes and verified fixes (Confidence: HIGH).
+- Live Crash Webhook Stream: Ingest production alerts in real time and triage them immediately.
+- Hindsight Incident Memory Bank: Search, inspect, and retain resolved incidents (service, severity, symptom, root cause, verified fix).
+- MTTR & API Telemetry + Webhook/SDK Integrations: Track retrieval latency and connect services directly.
+
+Watch the 5-minute walkthrough below and let us know what you think!
+
+GitHub Repo: https://github.com/oggy-and-the-cockroaches/RecallAI
+Technical Write-up: [PASTE_ARTICLE_URL]
+
+#HackWithHyderabad #Hindsight #AI #SRE #DevTools #BuildInPublic #TechChamps
+
+---
+First Comment:
+Want to give your AI agents persistent memory? Check out Hindsight here: https://github.com/vectorize-io/hindsight

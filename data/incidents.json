@@ -1,0 +1,42 @@
+[
+  {
+    "service": "edge-router",
+    "severity": "SEV-2",
+    "symptom": "502 Bad Gateway on /api/health after esbuild CJS bundling",
+    "rootCause": "fileURLToPath(import.meta.url) throws ERR_INVALID_ARG_VALUE when esbuild bundles ESM module to CJS and import.meta.url becomes undefined.",
+    "fix": "Guard import.meta.url with typeof check and fall back to process.cwd() in serverless bundles.",
+    "resolvedBy": "ajay",
+    "id": "inc_1797488920085_h296",
+    "createdAt": "2026-12-17T06:28:40.085Z"
+  },
+  {
+    "service": "media-ingest",
+    "severity": "SEV-2",
+    "symptom": "PostgreSQL FATAL: remaining connection slots are reserved for non-replication superuser connections",
+    "rootCause": "Serverless workers opened direct Postgres pools per invocation without transaction pooling, exhausting max_connections.",
+    "fix": "Switch DATABASE_URL to PgBouncer port 6543 with ?pgbouncer=true&connection_limit=1.",
+    "resolvedBy": "ajay",
+    "id": "inc_1797488915489_v333",
+    "createdAt": "2026-12-17T06:28:35.489Z"
+  },
+  {
+    "service": "auth-gateway",
+    "severity": "SEV-1",
+    "symptom": "Redis OOMKilled every day at 02:00 UTC with 401 session storms on checkout",
+    "rootCause": "Nightly analytics export job writes un-expiring cache keys without TTL, evicting active JWT refresh sessions.",
+    "fix": "Add EX 3600 TTL to analytics:export:* keys and move export cache to dedicated Redis DB 2 with volatile-lru.",
+    "resolvedBy": "ajay",
+    "id": "inc_1797488910099_ujrc",
+    "createdAt": "2026-12-17T06:28:30.099Z"
+  },
+  {
+    "service": "checkout-api",
+    "severity": "SEV-1",
+    "symptom": "Stripe webhook 400 InvalidSignature: No signatures found matching the expected signature for payload",
+    "rootCause": "express.json() parsed and re-serialized the request body before HMAC verification, altering whitespace/key order.",
+    "fix": "Capture raw buffer via express.json({ verify }) and pass req.rawBody directly to stripe.webhooks.constructEvent().",
+    "resolvedBy": "ajay",
+    "id": "inc_1797488906602_gb0q",
+    "createdAt": "2026-12-17T06:28:26.602Z"
+  }
+]

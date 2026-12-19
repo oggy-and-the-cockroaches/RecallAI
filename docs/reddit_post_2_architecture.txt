@@ -1,0 +1,20 @@
+Title:
+We wired retain / recall / reflect persistent memory into an incident triage copilot (TypeScript + Hindsight) — here's how we made it observable
+
+Body:
+One big problem with adding "AI memory" to dev tools is that it usually feels like a black box — you don't know what was retrieved, why it matched, or how long the retrieval took.
+
+While building **RecallOps** (Team Tech Champs, Hack With Hyderabad 4.0), we wrapped Hindsight's three memory verbs (`retain`, `recall`, `reflect`) inside a typed `HindsightBridge` (`server/src/hindsight.ts`) and logged every call as a `MemoryTraceEntry`:
+
+- `verb`: `'retain' | 'recall' | 'reflect'`
+- `endpoint` & `durationMs`
+- `status` & `mode`: `'hindsight-cloud' | 'local-fallback'`
+
+In the UI, we added a **Stateless Mode vs. Hindsight Memory ON** toggle so you can test the exact same stack trace both ways and inspect the live API trace side-by-side.
+
+For example, on a Stripe `400 InvalidSignature` error, Stateless Mode gives generic secret-key advice (`Confidence: LOW`), while Hindsight Memory recalls the past `checkout-api` SEV-1 incident and surfaces the exact fix: capture raw buffer via `express.json({ verify })` and pass `req.rawBody` to `stripe.webhooks.constructEvent()`.
+
+Repo is here if you want to inspect `HindsightBridge` or run it locally:
+https://github.com/oggy-and-the-cockroaches/RecallAI
+
+Curious how others here handle evaluation/observability for agent memory — do you log raw retrieval scores or trace every memory hop in the UI?

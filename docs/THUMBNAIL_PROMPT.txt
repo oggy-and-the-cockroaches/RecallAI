@@ -1,0 +1,2 @@
+Generate a viral 16:9 YouTube thumbnail for a developer tech video.
+Dark sleek background (#09090B) with glowing red terminal alert text "2:00 AM PROD DOWN" on the left and a glowing green/indigo AI memory brain node labeled "FIXED IN 3s" on the right. High contrast, crisp modern DevOps aesthetic, bold clean sans-serif typography, no clutter.

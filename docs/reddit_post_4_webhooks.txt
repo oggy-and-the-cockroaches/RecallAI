@@ -1,0 +1,19 @@
+Title:
+Built a live crash webhook stream + MTTR telemetry dashboard that learns from resolved Node/Express incidents
+
+Body:
+If an incident triage tool requires engineers to manually copy-paste logs during an outage, nobody is going to use it.
+
+For **RecallOps** (built by Team Tech Champs for Hack With Hyderabad 4.0), we focused on making persistent incident memory fit straight into a backend/SRE pipeline:
+
+1. **Live Crash Webhook Stream:** Services send incoming crash payloads directly to RecallOps so on-call engineers can triage from a live queue.
+2. **Webhook & SDK Integrations:** Drop-in endpoints to forward unhandled errors and automatically retain resolved fixes after a hotfix.
+3. **MTTR & Hindsight API Telemetry:** Tracks `retain`, `recall`, and `reflect` latency, status codes, and confidence scores across incidents.
+4. **Offline/Degraded Resilience:** If Hindsight Cloud isn't reachable during an outage, `HindsightBridge` drops cleanly into `local-fallback` mode backed by local JSON persistence (`data/local-memories.json`) instead of failing the triage flow.
+
+Stack: Node.js, Express, TypeScript, React, Vite, Hindsight Cloud.
+
+GitHub:
+https://github.com/oggy-and-the-cockroaches/RecallAI
+
+Would love feedback on the webhook payload schema and what alert sources (Sentry, Datadog, PagerDuty, CloudWatch) would be highest priority to support next.

@@ -1,0 +1,18 @@
+Most AI demos look good on a toy prompt — until you plug them into real production alerts.
+
+While building RecallOps for Hack With Hyderabad 4.0, Team Tech Champs focused on making incident memory actually usable in a live SRE workflow:
+
+- Live Crash Webhook Stream: Pipe incoming production errors straight into the triage queue.
+- Webhook & SDK Integrations: Connect your backend services without rewriting your stack.
+- MTTR & Hindsight API Telemetry: Measure retrieval latency, recall confidence, and time-to-fix across incidents.
+- One-Click Memory Retention: Turn every resolved outage into structured team knowledge with Hindsight (retain, recall, reflect).
+
+No more digging through old chats when production goes down.
+
+GitHub Repo: https://github.com/oggy-and-the-cockroaches/RecallAI
+
+#SRE #DevOps #ProductionEngineering #Hindsight #AI #HackWithHyderabad #TechChamps
+
+---
+First Comment:
+Want to give your AI agents persistent memory? Check out Hindsight here: https://github.com/vectorize-io/hindsight

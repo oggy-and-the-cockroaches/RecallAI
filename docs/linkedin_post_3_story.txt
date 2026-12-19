@@ -1,0 +1,15 @@
+3:00 AM alert. 45 minutes of log grepping. And then someone says: "Oh, we hit this exact bug two months ago."
+
+That frustration is why Team Tech Champs built RecallOps for Hack With Hyderabad 4.0.
+
+Instead of treating every incident like day zero, RecallOps gives your on-call workflow persistent engineering memory using Hindsight — turning past postmortems into instant, high-confidence triage fixes.
+
+Built with TypeScript, Express, React, Vite, and Hindsight Cloud.
+
+Check out the repo & demo: https://github.com/oggy-and-the-cockroaches/RecallAI
+
+#Hackathon #DevOps #IncidentResponse #AI #Hindsight #TechChamps
+
+---
+First Comment:
+Want to give your AI agents persistent memory? Check out Hindsight here: https://github.com/vectorize-io/hindsight

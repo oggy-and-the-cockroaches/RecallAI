@@ -1,0 +1,18 @@
+Title:
+What actually wastes time during 2 AM outages isn't hard bugs — it's bugs your team already fixed 3 weeks ago
+
+Body:
+Think about the last few prod incidents you've seen. Half the time they aren't novel computer science problems — they're infra quirks your team already solved once and forgot to surface:
+
+- `edge-router` throwing `502` because `fileURLToPath(import.meta.url)` breaks when `esbuild` bundles ESM to CJS (`import.meta.url` becomes `undefined`).
+- `media-ingest` hitting PostgreSQL `remaining connection slots are reserved` because serverless workers opened direct pools instead of routing through PgBouncer port `6543`.
+- `auth-gateway` hitting Redis `OOMKilled` at `02:00 UTC` because a nightly export job wrote keys without a TTL.
+
+Wikis and Slack search are terrible at 2 AM because you don't remember the exact wording of the old postmortem.
+
+So for Hack With Hyderabad 4.0, our team (Tech Champs) built **RecallOps** — an incident memory copilot backed by Hindsight that retains resolved fixes (`service`, `severity`, `symptom`, `rootCause`, `fix`) and recalls/reflects on them when a new alert hits.
+
+Code & setup:
+https://github.com/oggy-and-the-cockroaches/RecallAI
+
+For people on-call right now: where do your team's "solved once, hit again" fixes currently live — Slack, Notion, Jira, or someone's head?

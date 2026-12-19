@@ -1,0 +1,22 @@
+Title:
+I got tired of debugging the same 2 AM production bugs twice, so our team built RecallOps — an SRE copilot with persistent incident memory
+
+Body:
+Every team I've worked with has hit the same annoying pattern: a prod alert fires, you burn 45 minutes grepping logs, and then someone in Slack says "oh yeah we fixed that exact bug 2 months ago."
+
+Normal LLM chats don't help much here because they're stateless — you paste a stack trace and get a generic "check your logs / restart the service" checklist instead of what your team actually learned last time.
+
+For Hack With Hyderabad 4.0, our team (Tech Champs) built **RecallOps** to test giving an incident triage copilot persistent memory using **Hindsight** (`retain`, `recall`, `reflect`).
+
+**How it works:**
+- **Retain:** Resolved incidents (`service`, `severity`, `symptom`, `rootCause`, `fix`) get stored into a Hindsight memory bank (`recallops-prod`), with a `local-fallback` JSON store if cloud connectivity drops.
+- **Recall + Reflect:** When a new error or crash webhook comes in, RecallOps retrieves related past outages even if the wording changed, and synthesizes the likely root cause + verified fix with a confidence score.
+- **Stateless vs. Memory Toggle:** Built a side-by-side switch in the UI so you can literally see the difference between a generic stateless response (`Confidence: LOW`) and a memory-backed fix (`Confidence: HIGH`).
+- **5-Tab SRE Dashboard:** Incident Triage Copilot, Live Crash Webhook Stream, Hindsight Incident Memory Bank, MTTR & API Telemetry, and Webhook/SDK Integrations.
+
+**Stack:** TypeScript, Express, React, Vite, Hindsight Cloud, Gemini API.
+
+Repo (if anyone wants to check out the code or tear it apart):
+https://github.com/oggy-and-the-cockroaches/RecallAI
+
+Would love honest feedback from folks actually running on-call / SRE workflows — what would you want an incident memory tool to integrate with first (PagerDuty, Sentry, Slack, or GitHub Issues)?

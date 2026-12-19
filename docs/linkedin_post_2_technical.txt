@@ -1,0 +1,19 @@
+Why do AI coding & ops assistants fail during real 2 AM production outages?
+
+Because stateless prompts don't know your infrastructure quirks.
+
+If you paste a cryptic ECONNRESET or S3 upload failure into a normal LLM, it gives you an 8-point generic checklist. It doesn't know your team already fixed that exact bug three weeks ago.
+
+In RecallOps (built by Team Tech Champs), we wired Hindsight's three core primitives into a TypeScript + React SRE dashboard:
+1. retain — Stores resolved incidents into a dedicated recallops-prod memory bank.
+2. recall — Pulls relevant past outages using multi-strategy retrieval, even when the new error wording differs.
+3. reflect — Synthesizes recalled incidents into the exact root cause, verified fix, and confidence score — with a live API trace panel so engineers can verify every step.
+
+Full technical breakdown here: [PASTE_ARTICLE_URL]
+GitHub Repo: https://github.com/oggy-and-the-cockroaches/RecallAI
+
+#SoftwareEngineering #AIEngineering #Observability #Hindsight #TypeScript #React #TechChamps
+
+---
+First Comment:
+Want to give your AI agents persistent memory? Check out Hindsight here: https://github.com/vectorize-io/hindsight
