@@ -78,7 +78,6 @@ export function App() {
   const [page, setPage] = useState<'landing' | 'dashboard'>(() =>
     window.location.hash === '#dashboard' ? 'dashboard' : 'landing'
   );
-  const [theme, setTheme] = useState<'noir' | 'amber' | 'cyan' | 'light'>('noir');
   const [tab, setTab] = useState<NavTab>('overview');
   const [hindsightMode, setHindsightMode] = useState<string>('...');
   const [bankId, setBankId] = useState<string>('recallops-prod');
@@ -123,10 +122,6 @@ export function App() {
     setHindsightMode(data.hindsightMode ?? 'local-fallback');
     setBankId(data.bankId ?? 'recallops-prod');
   };
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-  }, [theme]);
 
   useEffect(() => {
     loadState().catch(() => {});
@@ -447,20 +442,6 @@ export function App() {
         </button>
 
         <div className="sidebar-footer">
-          <div style={{ marginBottom: 10 }}>
-            <label className="label">Theme</label>
-            <select
-              className="select"
-              style={{ padding: '5px 8px', fontSize: 12 }}
-              value={theme}
-              onChange={(e) => setTheme(e.target.value as 'noir' | 'amber' | 'cyan' | 'light')}
-            >
-              <option value="noir">Vercel Noir</option>
-              <option value="amber">Carbon Amber</option>
-              <option value="cyan">Midnight Cyan</option>
-              <option value="light">Enterprise Light</option>
-            </select>
-          </div>
           <div>Hindsight Bank</div>
           <div className="mono" style={{ color: 'var(--accent)', marginTop: 2 }}>{bankId}</div>
           <div style={{ marginTop: 6 }}>
